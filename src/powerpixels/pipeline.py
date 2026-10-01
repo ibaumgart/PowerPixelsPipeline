@@ -38,6 +38,7 @@ class Pipeline:
         project_root = Path(__file__).parent.parent.parent
         config_dir = project_root / 'config'
         bombcell_file = config_dir / 'bombcell_params.json'
+        lc_bombcell_file = config_dir / 'bombcell_params_lc.json'
         ibl_qc_file = config_dir / 'ibl_qc_params.json'
         unitrefine_file = config_dir / 'unitrefine_params.json'
         self.settings = DEFAULT_SETTINGS
@@ -61,6 +62,8 @@ class Pipeline:
         self.probe_sync = load_json(config_dir / 'wiring' / '3B.wiring.json')
         with open(bombcell_file, 'r') as openfile:
             self.bombcell_params = json.load(openfile)
+        with open(lc_bombcell_file, 'r') as openfile:
+            self.bombcell_params_lc = json.load(openfile)
         with open(ibl_qc_file, 'r') as openfile:
             self.ibl_qc_params = json.load(openfile)
         with open(unitrefine_file, 'r') as openfile:
@@ -731,7 +734,7 @@ class Pipeline:
             'unit_locations',
             'spike_amplitudes',
             'spike_locations'
-            ]) # amplitude_scalings, principle_components, template_metrics
+            ]) # amplitude_scalings, principal_components, template_metrics
                 
         # Compute quality metrics
         _ = sorting_analyzer.compute('quality_metrics', metric_names=si.get_quality_metric_list())    
@@ -857,6 +860,22 @@ class Pipeline:
         except:
             unit_type_string = []
             print('Bombcell failed')
+            
+        #LC bombcell
+        lc_param = bc.get_default_parameters(self.sorter_path / 'raw_sorting' / 'sorter_output', 
+                                          raw_file=self.ap_file,
+                                          meta_file=self.meta_file,
+                                          kilosort_version=kilosort_version)
+        lc_param['plotGlobal'] = False
+        lc_param['verbose'] = False
+        lc_param.update(self.bombcell_params_lc)
+        try:
+            _, lc_param, lc_unit_type, lc_unit_type_string = bc.run_bombcell(
+                self.sorter_path / 'raw_sorting' / 'sorter_output', self.sorter_path / 'bombcell_lc', lc_param)
+            print('Done')
+        except:
+            unit_type_string = []
+            print('LC Bombcell failed')
         
         # Run UnitRefine
         print('\nRunning UnitRefine model..', end=' ')
@@ -909,6 +928,7 @@ class Pipeline:
         n_units = len(ml_labels['prediction'])
         if len(unit_type_string):
             bc_perc = np.round((np.sum(unit_type_string == "GOOD") / n_units) * 100, 1)
+            lc_bc_perc = np.round((np.sum(lc_unit_type_string == "GOOD") / n_units) * 100, 1)
         else:
             unit_type_string = np.full_like(ml_labels, fill_value="FAILED")
             unit_type = np.full_like(ml_labels_int, fill_value=-1)
@@ -918,6 +938,7 @@ class Pipeline:
         print('\n---------------------------------------------------------\n',
               'Automatic curation results',
               '\n---------------------------------------------------------',
+              f'\nLC Bombcell: {np.sum(lc_unit_type_string == "GOOD")} of {n_units} units classified as good ({lc_bc_perc}%)',
               f'\nBombcell: {np.sum(unit_type_string == "GOOD")} of {n_units} units classified as good ({bc_perc}%)',
               f'\nUnitRefine: {np.sum(ml_labels["prediction"] == "sua")} of {n_units} units classified as good ({ur_perc}%)',
               f'\nIBL: {np.sum(df_units["label"] == 1)} of {n_units} units classified as good ({ibl_perc}%)\n')
@@ -934,6 +955,8 @@ class Pipeline:
         qc_metrics.insert(0, 'UnitRefine', qc_metrics.pop('UnitRefine'))
         qc_metrics['Bombcell'] = unit_type.astype(int)
         qc_metrics.insert(0, 'Bombcell', qc_metrics.pop('Bombcell'))
+        qc_metrics['LC_Bombcell'] = lc_unit_type.astype(int)
+        qc_metrics.insert(0, 'LC_Bombcell', qc_metrics.pop('LC_Bombcell'))
         
         # Save to disk
         qc_metrics.to_csv(join(
@@ -942,6 +965,7 @@ class Pipeline:
         np.save(join(self.sorter_path, 'clusters.kilosortLabels.npy'), qc_metrics['Kilosort'])
         np.save(join(self.sorter_path, 'clusters.unitrefineLabels.npy'), qc_metrics['UnitRefine'])
         np.save(join(self.sorter_path, 'clusters.bombcellLabels.npy'), qc_metrics['Bombcell'])
+        np.save(join(self.sorter_path, 'clusters.LCbombcellLabels.npy'), qc_metrics['LC_Bombcell'])
         if isfile(join(self.sorter_path, 'cluster_KSLabel.tsv')):
             os.remove(join(self.sorter_path, 'cluster_KSLabel.tsv'))
         

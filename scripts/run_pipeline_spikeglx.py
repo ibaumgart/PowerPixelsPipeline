@@ -145,9 +145,9 @@ def main(config_path, data_path):
 
 if __name__ == "__main__":
     data_prefix = Path.home() / "Box/Neuropixels_Sharing/CATGT/"
-    data_path = data_prefix / "20260227_LCP02"# / "LC_g0_t3"
+    data_path = data_prefix / "20260916_LCP09" / "LC_g0_t0"
     if len(sys.argv) < 2:
-        config_path = Path(__file__).parent.parent / 'config' / 'settings.json'
+        config_path = Path(__file__).parent.parent / 'config' / 'force_qc_settings.json'
     else:
         config_path = Path(sys.argv[1])
         if len(sys.argv) > 2:

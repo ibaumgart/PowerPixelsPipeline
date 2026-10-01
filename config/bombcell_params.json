@@ -19,7 +19,7 @@
     "minNumSpikes": 300,
     "minPresenceRatio": 0.7,
     "maxDrift": 100,
-    "minAmplitude": 40,
+    "minAmplitude": 20,
     "minSNR": 5,
     "isoDmin": 20,
     "lratioMax": 0.3
