@@ -883,37 +883,43 @@ class Pipeline:
         # Load in recording
         sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
         
-        # Run UnitRefine
-        if self.unitrefine_params['noise_classification']:
-            
-            # Apply the noise/not-noise model
-            noise_neuron_labels = si.auto_label_units(
-                sorting_analyzer=sorting_analyzer,
-                repo_id="SpikeInterface/UnitRefine_noise_neural_classifier_lightweight",
-                trust_model=True,
-            )
-            
-            noise_units = noise_neuron_labels[noise_neuron_labels['prediction']=='noise']
-            analyzer_neural = sorting_analyzer.remove_units(noise_units.index)
-            
-            # Apply the sua/mua model
-            sua_mua_labels = si.auto_label_units(
-                sorting_analyzer=analyzer_neural,
-                repo_id=self.unitrefine_params['sua_classifier'],
-                trust_model=True,
-            )
-            ml_labels = pd.concat([sua_mua_labels, noise_units]).sort_index()
-            
-        else:
-            
-            # Only apply the SUA model on all units
-            ml_labels = si.auto_label_units(
-                sorting_analyzer = sorting_analyzer,
-                repo_id = self.unitrefine_params['sua_classifier'],
-                trust_model = True
-            )
-        ml_labels_int = ml_labels['prediction'].map({'noise': 0, 'sua': 1, 'mua': 2}).values
-        print('Done')
+        try:
+            # Run UnitRefine
+            if self.unitrefine_params['noise_classification']:
+                
+                # Apply the noise/not-noise model
+                noise_neuron_labels = si.auto_label_units(
+                    sorting_analyzer=sorting_analyzer,
+                    repo_id="SpikeInterface/UnitRefine_noise_neural_classifier_lightweight",
+                    trust_model=True,
+                )
+                
+                noise_units = noise_neuron_labels[noise_neuron_labels['prediction']=='noise']
+                analyzer_neural = sorting_analyzer.remove_units(noise_units.index)
+                
+                # Apply the sua/mua model
+                sua_mua_labels = si.auto_label_units(
+                    sorting_analyzer=analyzer_neural,
+                    repo_id=self.unitrefine_params['sua_classifier'],
+                    trust_model=True,
+                )
+                ml_labels = pd.concat([sua_mua_labels, noise_units]).sort_index()
+                
+            else:
+                
+                # Only apply the SUA model on all units
+                ml_labels = si.auto_label_units(
+                    sorting_analyzer = sorting_analyzer,
+                    repo_id = self.unitrefine_params['sua_classifier'],
+                    trust_model = True
+                )
+            ml_labels_int = ml_labels['prediction'].map({'noise': 0, 'sua': 1, 'mua': 2}).values
+            print('Done')
+        except Exception as e:
+            print(e)
+            print('Unitrefine Failed')
+            ml_labels = []
+            ml_labels_int = []
                 
         # Calculate IBL neuron level QC
         print('\nCalculating IBL neuron-level quality metrics..', end=' ')
@@ -925,15 +931,20 @@ class Pipeline:
         print('Done')
         
         # Print results
-        n_units = len(ml_labels['prediction'])
+        n_units = len(df_units)
         if len(unit_type_string):
             bc_perc = np.round((np.sum(unit_type_string == "GOOD") / n_units) * 100, 1)
             lc_bc_perc = np.round((np.sum(lc_unit_type_string == "GOOD") / n_units) * 100, 1)
         else:
-            unit_type_string = np.full_like(ml_labels, fill_value="FAILED")
-            unit_type = np.full_like(ml_labels_int, fill_value=-1)
+            unit_type_string = np.full((n_units,), dtype=str, fill_value="FAILED")
+            unit_type = np.full((n_units,), dtype=int, fill_value=-1)
             bc_perc = 0
-        ur_perc = np.round((np.sum(ml_labels['prediction'] == 'sua') / n_units) * 100, 1)
+        if len(ml_labels):
+            ur_perc = np.round((np.sum(ml_labels['prediction'] == 'sua') / n_units) * 100, 1)
+        else:
+            ml_labels = {'prediction': ['noise'] * n_units}
+            ml_labels_int = np.zeros((n_units,))
+            ur_perc = 0
         ibl_perc = np.round((np.sum(df_units['label'] == 1) / n_units) * 100, 1)
         print('\n---------------------------------------------------------\n',
               'Automatic curation results',
