@@ -741,6 +741,8 @@ class Pipeline:
                 
         # Compute template metrics
         _ = si.compute_template_metrics(sorting_analyzer, include_multi_channel_metrics=True)
+
+        _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting'), format='pdf')
                                 
         return True
     
