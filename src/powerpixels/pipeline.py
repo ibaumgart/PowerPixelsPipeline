@@ -443,13 +443,14 @@ class Pipeline:
     def remove_artifacts(self, rec):
         ch_ex = rec.channel_ids[:1]
         rec_rm = rec
+        rec_start = rec_rm.get_start_time(segment_index=0)
         if 'VNS_BLANK' in self.settings:
             print('Removing stimulation artifact.. ')
             stim_times = np.load(self.alf_path / 'vns_pulse.times.npy')
             stim_times_list = []
             for segi in range(rec_rm.get_num_segments()):
-                start = rec_rm.get_start_time(segment_index=segi)
-                end = rec_rm.get_end_time(segment_index=segi)
+                start = rec_rm.get_start_time(segment_index=segi) - rec_start
+                end = rec_rm.get_end_time(segment_index=segi) - rec_start
                 stim_times_list.append(
                     (stim_times[np.logical_and(stim_times >= start, stim_times <= end)] * rec_rm.sampling_frequency).astype(int)
                 )
@@ -483,8 +484,8 @@ class Pipeline:
 
             stim_times_list = []
             for segi in range(rec_rm.get_num_segments()):
-                start = rec_rm.get_start_time(segment_index=segi)
-                end = rec_rm.get_end_time(segment_index=segi)
+                start = rec_rm.get_start_time(segment_index=segi) - rec_start
+                end = rec_rm.get_end_time(segment_index=segi) - rec_start
                 stim_times_list.append(
                     (stim_times[np.logical_and(stim_times >= start, stim_times <= end)] * rec_rm.sampling_frequency).astype(int)
                 )
@@ -569,7 +570,10 @@ class Pipeline:
         noisy_channel_ids = rec_no_dead.get_channel_ids()[all_channels == 'noise']
                 
         # Interpolate over noisy channels          
-        rec_interpolated = si.interpolate_bad_channels(rec_no_dead, noisy_channel_ids)
+        rec_interpolated = si.interpolate_bad_channels(
+            rec_shifted, 
+            np.concatenate((out_channel_ids, dead_channel_ids, noisy_channel_ids))
+        )
         
         # Perform spatial filtering
         if np.unique(rec_interpolated.get_property('group')).shape[0] == 1:
@@ -710,7 +714,7 @@ class Pipeline:
 
         """
         
-        if os.path.exists(join(self.sorter_path, 'sorting')) and not self.settings['FORCE_QC']:
+        if os.path.exists(join(self.sorter_path, 'sorting')) and not self.settings['FORCE_SORT']:
             return si.load_sorting_analyzer(join(self.sorter_path, 'sorting'))
 
         # Create a sorting analyzer and save to disk as folder
@@ -742,7 +746,7 @@ class Pipeline:
         # Compute template metrics
         _ = si.compute_template_metrics(sorting_analyzer, include_multi_channel_metrics=True)
 
-        _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting'), format='pdf')
+        _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting_report'), remove_if_exists=True, format='pdf')
                                 
         return True
     
@@ -775,7 +779,7 @@ class Pipeline:
         
         """
         
-        if not (self.sorter_path / 'spikes.amps.npy').exists() or self.settings['FORCE_QC']:
+        if (self.sorter_path / 'spikes.amps.npy').exists() and not self.settings['FORCE_QC']:
             # Load in sorting output
             sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
 
@@ -844,6 +848,8 @@ class Pipeline:
         
         # Run Bombcell
         print('\nRunning Bombcell..', end=' ')
+        if (self.sorter_path / 'bombcell').exists():
+            shutil.rmtree(self.sorter_path / 'bombcell')
         if self.settings['SPIKE_SORTER'][-3:] == '2_5':
             kilosort_version = 2
         else:
@@ -857,27 +863,29 @@ class Pipeline:
         param.update(self.bombcell_params)
         try:
             quality_metrics, param, unit_type, unit_type_string = bc.run_bombcell(
-                self.sorter_path / 'raw_sorting' / 'sorter_output', self.sorter_path / 'bombcell', param)
+                self.sorter_path / 'raw_sorting' / 'sorter_output', self.sorter_path / 'bombcell', param, save_figures=True)
             print('Done')
         except:
             unit_type_string = []
             print('Bombcell failed')
             
         #LC bombcell
+        if (self.sorter_path / 'bombcell').exists():
+            shutil.rmtree(self.sorter_path / 'bombcell_lc')
         lc_param = bc.get_default_parameters(self.sorter_path / 'raw_sorting' / 'sorter_output', 
                                           raw_file=self.ap_file,
                                           meta_file=self.meta_file,
                                           kilosort_version=kilosort_version)
-        lc_param['plotGlobal'] = False
+        lc_param['plotGlobal'] = True
         lc_param['verbose'] = False
         lc_param.update(self.bombcell_params_lc)
         try:
             _, lc_param, lc_unit_type, lc_unit_type_string = bc.run_bombcell(
-                self.sorter_path / 'raw_sorting' / 'sorter_output', self.sorter_path / 'bombcell_lc', lc_param)
+                self.sorter_path / 'raw_sorting' / 'sorter_output', self.sorter_path / 'bombcell_lc', lc_param, save_figures=True)
             print('Done')
-        except:
+        except Exception as e:
             unit_type_string = []
-            print('LC Bombcell failed')
+            print('LC Bombcell failed\n'+e)
         
         # Run UnitRefine
         print('\nRunning UnitRefine model..', end=' ')
