@@ -139,6 +139,7 @@ def load_neural_data(sorter_path, histology_path=None, keep_units='all', waves=F
     spikes['times'] = np.load(sorter_path / 'spikes.times.npy')
     spikes['clusters'] = np.load(sorter_path / 'spikes.clusters.npy')
     spikes['amps'] = np.load(sorter_path / 'spikes.amps.npy')
+    spikes['amps'] = np.clip(spikes['amps'], 1e-5, None)  # remove negative spike amplitudes
     spikes['depths'] = np.load(sorter_path / 'spikes.depths.npy')
 
     # Load in cluster data
@@ -236,6 +237,8 @@ def load_neural_data(sorter_path, histology_path=None, keep_units='all', waves=F
         spikes[k] = spikes[k][sp_idx]
     for k in list(clusters.keys()):
         clusters[k] = clusters[k][good_units]
+    if histology_path is not None:
+        clusters['acronym'] = clusters['acronym'][good_units]
     if waves:
         for k in list(waveforms.keys()):
             waveforms[k] = waveforms[k][good_units]

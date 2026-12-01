@@ -11,7 +11,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import os
 from os.path import join, isfile, isdir
-from pathlib import Path, WindowsPath, PosixPath
+import gc
+from pathlib import Path
 import shutil
 from glob import glob
 import json
@@ -132,8 +133,7 @@ class Pipeline:
 
     def restructure_files(self):
         """
-        Restructure the raw data files
-
+        Restructure the raw data files with improved robustness.
         """
         raise NotImplementedError("Restructuring requested.")
 
@@ -141,24 +141,66 @@ class Pipeline:
         if not hasattr(self, 'data_format'):
             self.detect_data_format()
 
-        # Restructure SpikeGLX recording folder structure
-        if ((self.data_format == 'spikeglx')
-            and len([i for i in os.listdir(self.session_path / 'raw_ephys_data') if i[:5] == 'probe']) == 0):
-            orig_dir = os.listdir(self.session_path / 'raw_ephys_data')[0]
-            for i, this_dir in enumerate(os.listdir(self.session_path / 'raw_ephys_data' / orig_dir)):
-                shutil.move(self.session_path / 'raw_ephys_data' / orig_dir / this_dir,
-                            self.session_path / 'raw_ephys_data')
-            os.rmdir(self.session_path / 'raw_ephys_data' / orig_dir)
-            for i, this_path in enumerate((self.session_path / 'raw_ephys_data').glob('*imec*')):
-                this_path.rename(self.session_path / 'raw_ephys_data' / ('probe0' + str(this_path)[-1]))
+        if self.data_format != 'spikeglx':
+            return
 
-        return
+        raw_dir = self.session_path / 'raw_ephys_data'
 
+        # Early exit if probes are already structured
+        if list(raw_dir.rglob('probe*')):
+            return
+
+        # Get only directory children
+        dirs = [x for x in raw_dir.iterdir() if x.is_dir()]
+        if not dirs:
+            return
+
+        # Case 1: SpikeGLX default nested structure (session/g0/...)
+        # Check if the folder has a _g but no imec
+        if (len(dirs) == 1) and (('_g' in dirs[0].name) and ('imec' not in dirs[0].name)):
+            g_dir = dirs[0]
+            for item in g_dir.iterdir():
+                dest = raw_dir / item.name
+                if not dest.exists():
+                    shutil.move(str(item), str(dest))
+
+            # Cleanup empty g-folder
+            if not any(g_dir.iterdir()):
+                g_dir.rmdir()
+
+            # Refresh dir list for the imec renaming step
+            dirs = [x for x in raw_dir.iterdir() if x.is_dir()]
+
+        # Case 2: Multi-run check
+        if (len([d for d in dirs if '_g' in d.name]) > 1) and ('imec' not in dirs[0].name):
+            print(f"ERROR: Multiple runs detected in {raw_dir}. Manual intervention required.")
+            return
+
+        # Case 3: Standardize imec folder names to probeXX
+        for imec_dir in raw_dir.glob('*imec*'):
+            # Extract the number after 'imec' properly
+            # e.g., 'my_run_g0_imec0' -> '0'
+            try:
+                probe_idx = imec_dir.name.split('imec')[-1]
+                new_name = raw_dir / f"probe{probe_idx.zfill(2)}"  # e.g., probe00
+
+                if imec_dir == new_name:
+                    continue
+
+                if not new_name.exists():
+                    imec_dir.rename(new_name)
+                else:
+                    print(f"WARNING: Cannot rename {imec_dir.name}, {new_name.name} already exists.")
+            except (IndexError, ValueError):
+                print(f"WARNING: Could not parse probe index from {imec_dir.name}")
+
+    
     def set_nidq_paths(self):
         """
         Create paths for the BNC breakout box of the NIDAQ
 
         """
+
 
         # Detect data format if necessary
         if not hasattr(self, 'data_format'):
@@ -198,7 +240,10 @@ class Pipeline:
                 dump_json(self.nidq_sync, self.nidq_file.with_suffix('.wiring.json'))
 
                 # Create nidq sync file
-                EphysSyncRegisterRaw(session_path=self.session_path, sync_collection='raw_ephys_data').run()  
+                task = EphysSyncRegisterRaw(session_path=self.session_path,
+                                            sync_collection='raw_ephys_data',
+                                            location='local')
+                task.run()
                 
                 self.nidq_file = self.nidq_file.with_suffix('.cbin')
 
@@ -209,9 +254,30 @@ class Pipeline:
                                     device_collection='raw_ephys_data')
                 task.run(overwrite=self.settings['FORCE_NIDAQ'])
 
-                # Extract digital sync timestamps
-                self.sync_map = spikeglx.get_sync_map(self.nidq_file.with_suffix('.wiring.json'))
-                dump_json(self.sync_map, join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.pinout.json'))
+                
+
+            # Decompress nidq cbin again
+            ch_path = list((self.session_path / 'raw_ephys_data').glob('*ch'))[0]
+            r = mtscomp.Reader(chunk_duration=1.)
+            r.open(self.nidq_file.with_suffix('.cbin'), ch_path)
+            r.tofile(self.nidq_file.with_suffix('.bin'))
+            r.close()
+            os.remove(self.nidq_file.with_suffix('.cbin'))
+            self.nidq_file = self.nidq_file.with_suffix('.bin')
+
+            # Extract analog sync data
+            for ii, ch_name in enumerate(self.nidq_sync['SYNC_WIRING_ANALOG'].keys()):
+                nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
+                analog_trace = np.squeeze(nidq_data.get_traces(channel_ids=[f'nidq#XA{ch_name[-1]}']))
+                timestamps = nidq_data.get_times()
+                np.save(self.session_path / ('analog.' + self.nidq_sync['SYNC_WIRING_ANALOG'][ch_name] + '.npy'),
+                        analog_trace)
+                if ii == 0:
+                    np.save(self.session_path / 'analog.timestamps.npy', timestamps)
+
+            # Extract digital sync timestamps
+            self.sync_map = spikeglx.get_sync_map(self.nidq_file.with_suffix('.wiring.json'))
+            dump_json(self.sync_map, join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.pinout.json'))
 
             sync_times = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.times.npy'))
             sync_polarities = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.polarities.npy'))
@@ -407,7 +473,7 @@ class Pipeline:
         elif self.ap_file.suffix == '.zarr':
 
             # Decompress zarr file
-            comp_rec = si.load_extractor(self.ap_file)
+            comp_rec = si.load(self.ap_file)
             si.write_binary_recording(
                 comp_rec, file_paths=[self.ap_file.parent / (self.ap_file.stem + '.dat')])
 
@@ -535,7 +601,17 @@ class Pipeline:
             The final preprocessed recording as a SpikeInterface object.
 
         """
-
+        
+        # Check if preprocessing has already ran
+        if (self.session_path / 'raw_ephys_data' / f'{self.this_probe}_preprocessed_temp').is_dir():
+            print('\nPreprocessed recording found on disk')
+            rec_cached = si.load(
+                self.session_path / 'raw_ephys_data' / f'{self.this_probe}_preprocessed_temp')
+            return rec_cached
+        
+        # Load in raw data
+        rec = self.load_raw_binary()
+                    
         # Apply high-pass filter
         print('Applying high-pass filter.. ')
         rec_filtered = si.highpass_filter(rec, dtype='float32')
@@ -617,9 +693,12 @@ class Pipeline:
         mean_power = np.mean(np.vstack(all_power), axis=0)
         
         # Detect peaks
-        peak_inds, peak_props = find_peaks(mean_power, prominence=self.settings['PEAK_THRESHOLD'])
+        peak_inds, peak_props = find_peaks(mean_power,
+                                           prominence=self.settings['PEAK_THRESHOLD'],)
         peak_freqs = f[peak_inds]
-        peak_freqs = peak_freqs[peak_freqs > 2000]  # only select high frequency peaks
+        keep_peaks = peak_freqs > 2000 # only select high frequency peaks
+        peak_inds = peak_inds[keep_peaks]
+        peak_freqs = peak_freqs[keep_peaks]
         print(f'Detected {peak_inds.shape[0]} peaks in the power spectrum')
         
         # Plot
@@ -661,7 +740,15 @@ class Pipeline:
         else:
             rec_final = rec_processed
         
-        return rec_final
+        # Save lazy pipeline to a cached binary on disk        
+        rec_cached = rec_final.save(
+            folder=self.session_path / 'raw_ephys_data' / f'{self.this_probe}_preprocessed_temp',
+            format='binary',
+            overwrite=True,
+            n_jobs=self.settings['N_CORES']
+        )
+        
+        return rec_cached
     
     
     def spikesorting(self, rec):
@@ -742,6 +829,7 @@ class Pipeline:
             'template_similarity',
             'principal_components',
             'unit_locations',
+            'spike_locations',
             'spike_amplitudes',
             'spike_locations'
             ]) # amplitude_scalings, principal_components, template_metrics
@@ -785,16 +873,31 @@ class Pipeline:
         
         """
         
-        if (self.sorter_path / 'spikes.amps.npy').exists() and not self.settings['FORCE_QC']:
-            # Load in sorting output
-            sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
+        # Load in sorting output
+        sorting_analyzer = si.load_sorting_analyzer(self.results_path / 'sorting')
+        
+        # Load in raw LFP
+        rec_resampled = si.resample(rec, resample_rate=2500)
+        rec_lfp = si.bandpass_filter(rec_resampled, freq_min=1, freq_max=300,
+                                     ignore_low_freq_error=True)
+        
+        # Export data to temporary folder
+        si.export_to_ibl_gui(
+            sorting_analyzer=sorting_analyzer,
+            output_folder=self.results_path / 'exported_data',
+            lfp_recording=rec_lfp,
+            n_jobs=-1
+        )
 
-            print("Converting Phy to ALF")
-            m = self.phy_model_from_ks_path()
-            _ = EphysAlfCreator(m).convert(
-                out_path=self.sorter_path,
-                force=self.settings['FORCE_QC'],
-            )
+        # Calculate and save spike samples
+        spike_times = np.load(self.results_path / 'exported_data' / 'spikes.times.npy')
+        spike_samples = np.round(spike_times * rec.get_sampling_frequency()).astype(np.uint64)
+        np.save(self.results_path / 'exported_data' / 'spikes.samples.npy', spike_samples)
+        
+        # Copy the extracted data to the parent folder
+        for file_path in (self.results_path / 'exported_data').iterdir():
+            shutil.move(file_path, self.results_path)
+        (self.results_path / 'exported_data').rmdir()
         
         # Export to NWB
         if self.settings['NWB_EXPORT']:
@@ -1015,8 +1118,13 @@ class Pipeline:
         # Create probe sync file
         task = EphysPulses(session_path=self.session_path, pname=self.this_probe,
                            sync_collection='raw_ephys_data',
-                           device_collection='raw_ephys_data')
+                           device_collection='raw_ephys_data',
+                           location='local')
         task.run(overwrite=self.settings['FORCE_NIDAQ'])
+        
+        # Synchronize spike sorting to nidq clock
+        sync_spike_sorting(self.ap_file, self.results_path)
+        
         return True
 
 
@@ -1032,6 +1140,7 @@ class Pipeline:
         Compress raw data using either zarr or mtscomp compression
         
         """
+        print('\nStarting compression of raw data..')
         
         # Load in raw binary
         rec = self.load_raw_binary()
@@ -1051,7 +1160,13 @@ class Pipeline:
                         self.ap_file.parent / 'continuous.zarr')
             
             # Delete original .dat file
-            os.remove(self.ap_file)
+            del rec
+            gc.collect()
+            try:
+                os.remove(self.ap_file)
+            except Exception as err:
+                print(err)
+                print('\nWARNING: could not delete original raw data file, delete manually!\n')
             
             # Update reference to ap file
             self.ap_file = self.ap_file.parent / (str(self.ap_file.stem) + '.zarr')
@@ -1063,8 +1178,8 @@ class Pipeline:
                 return True
             
             # Compress
-            mtscomp.compress(self.ap_file, str(self.ap_file)[:-3] + 'cbin',
-                             str(self.ap_file)[:-3] + 'ch',
+            mtscomp.compress(self.ap_file, str(self.ap_file.with_suffix('.cbin')),
+                             str(self.ap_file.with_suffix('.ch')),
                              sample_rate=rec.get_sampling_frequency(),
                              n_channels=rec.get_num_channels() + 1,
                              dtype=rec.get_dtype())
@@ -1076,5 +1191,18 @@ class Pipeline:
             # Update reference to ap file
             self.ap_file = self.ap_file.parent / (str(self.ap_file.stem) + '.cbin')
 
+        return True
+    
+    
+    def clean_up(self):
+        
+        if (self.session_path / 'raw_ephys_data' / f'{self.this_probe}_preprocessed_temp').is_dir():
+            print('\nRemoving temporary preprocessed data files')
+            try:
+                shutil.rmtree(self.session_path / 'raw_ephys_data'
+                              / f'{self.this_probe}_preprocessed_temp')
+            except Exception as err:
+                print(err)
+                print(f'\nWARNING: could not delete temporary preprocessed data folder {self.this_probe}_preprocessed_temp\n')
         return True
         
