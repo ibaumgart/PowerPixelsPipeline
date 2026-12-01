@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import os
 from os.path import join, isfile, isdir
 import gc
-from pathlib import Path
+from pathlib import Path, WindowsPath, PosixPath
 import shutil
 from glob import glob
 import json
@@ -832,7 +832,7 @@ class Pipeline:
             'spike_locations',
             'spike_amplitudes',
             'spike_locations'
-            ]) # amplitude_scalings, principal_components, template_metrics
+            ]) # amplitude_scalings, template_metrics
                 
         # Compute quality metrics
         _ = sorting_analyzer.compute('quality_metrics', metric_names=si.get_quality_metric_list())    
@@ -840,7 +840,7 @@ class Pipeline:
         # Compute template metrics
         _ = si.compute_template_metrics(sorting_analyzer, include_multi_channel_metrics=True)
 
-        _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting_report'), remove_if_exists=True, format='pdf')
+        # _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting_report'), remove_if_exists=True, format='pdf')
                                 
         return True
     
@@ -885,8 +885,7 @@ class Pipeline:
         si.export_to_ibl_gui(
             sorting_analyzer=sorting_analyzer,
             output_folder=self.results_path / 'exported_data',
-            lfp_recording=rec_lfp,
-            n_jobs=-1
+            lfp_recording=rec_lfp
         )
 
         # Calculate and save spike samples
@@ -1108,7 +1107,7 @@ class Pipeline:
         
     def probe_synchronization(self):
         """
-        Synchronize spikes of this probe to the NIDAQ base station clock
+        Extract probe sync signal.
 
         """
        
@@ -1122,15 +1121,14 @@ class Pipeline:
                            location='local')
         task.run(overwrite=self.settings['FORCE_NIDAQ'])
         
-        # Synchronize spike sorting to nidq clock
-        sync_spike_sorting(self.ap_file, self.results_path)
-        
         return True
 
 
     def spike_synchronization(self):
-        
-        # Synchronize spike sorting to nidq clock
+        """
+        Synchronize spikes of this probe to the NIDAQ base station clock
+
+        """
         sync_spike_sorting(self.ap_file, self.sorter_path)
         return True
         

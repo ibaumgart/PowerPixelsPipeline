@@ -1,10 +1,19 @@
 import os
 import sys
-import glob
 from pathlib import Path
 import subprocess
 import shutil
 import pandas as pd
+import platform
+
+CPU_NAME = platform.node()
+if CPU_NAME == 'TxBDC265956':
+    CATGT_PATH = r"D:\Git\CatGT-win"
+    CATGT_OUT_PATH = r"F:\CATGT"
+else: # assume cluster
+    assert sys.platform.startswith('linux')
+    CATGT_PATH = r"/work/ixb240017/CatGT/CatGT-linux/"
+    CATGT_OUT_PATH = r"/scratch/juno/ixb240017/CATGT/"
 
 
 def catgt_gate(session_path, run_gate, out_path):
@@ -40,9 +49,14 @@ def catgt_gate(session_path, run_gate, out_path):
 
     with open(out_root / 'process_me.flag', 'w') as _:
         pass
+
+    if sys.platform.startswith('win'):
+        runit = 'runit.bat'
+    else:
+        runit = 'runit.sh'
     
     sub_cmd = [
-        'runit.bat',
+        runit,
         '-dir='+str(session_path),
         '-dest='+str(out_path),
         f'-run={run_name}',
@@ -59,7 +73,6 @@ def catgt_gate(session_path, run_gate, out_path):
     ]
     print(sub_cmd)
     
-
     cwd = os.getcwd()
     os.chdir(CATGT_PATH)
     subprocess.run(sub_cmd)
@@ -95,7 +108,7 @@ def catgt_gate(session_path, run_gate, out_path):
     os.chdir(cwd)
 
 
-def catgt_session(session_path):
+def catgt_session(session_path, out_path):
     session_path = Path(session_path)
 
     run_name = session_path.name

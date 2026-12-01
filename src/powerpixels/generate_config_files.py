@@ -75,7 +75,19 @@ def main():
             "COMPRESS_RAW_DATA": True,              # whether to compress raw data
             "COMPRESSION": "zarr",                  # compression options: zarr or mtscomp
             "NWB_EXPORT": False,                    # whether to export the spike sorted data as NWB
-            "N_CORES": -1                           # how many CPU's to use (-1 is all)
+            "N_CORES": -1,                          # how many CPU's to use (-1 is all)
+            "FORCE_NIDAQ": false,
+            "FORCE_SORT": false,
+            "FORCE_QC": false,
+            "FORCE_CURATION": false,
+            "VNS_BLANK": [
+                -1.0,
+                2.0
+            ],
+            "TAP_BLANK": [
+                -1.0,
+                5.0
+            ]
         }
         with open(settings_file, 'w') as outfile:
             outfile.write(json.dumps(settings_dict, indent=4))
@@ -109,12 +121,10 @@ def main():
             "maxPercSpikesMissing": 20,
             "minPresenceRatio": 0.7,
             "maxDrift": 100,
-            "minAmplitude": 40,
+            "minAmplitude": 20,
             "minSNR": 5,
             "isoDmin": 20,
-            "lratioMax": 0.3,
-            "joblib_n_jobs": -1,
-            "joblib_backend_preference": "processes"
+            "lratioMax": 0.3
         }
         with open(bombcell_file, 'w') as outfile:
             outfile.write(json.dumps(bombcell_dict, indent=4))
@@ -158,13 +168,29 @@ def main():
         # NIDQ wiring JSON file
         nidq_wiring_dict = {
             "SYSTEM": "3B",
+            "DEVICE_NAME": "PXI1Slot5",
             "SYNC_WIRING_DIGITAL": {
-                "P0.0": "imec_sync",
-                "P0.1": "lick_detector",
-                "P0.2": "camera"
+                "P0.0": "vns_train",
+                "P0.1": "imec_sync",
+                "P0.2": "paw_tap",
+                "P0.4": "jaw_tap",
+                "P0.6": "tail_tap"
             },
             "SYNC_WIRING_ANALOG": {
-                "AI0": "breathing_sensor"
+                "AI0": "vns_current",
+                "AI2": "vns_voltage"
+            },
+            "OUT_WIRING_DIGITAL": {
+                "P1.1": "vns_train",
+                "P0.3": "paw_tap",
+                "P0.5": "jaw_tap",
+                "P0.7": "tail_tap"
+            },
+            "OUT_WIRING_ANALOG": {
+                "AO1": "vns_current"
+            },
+            "SYNC_WIRING_TRIGGER": {
+                "PFI2": "vns_train"
             }
         }
         
@@ -203,5 +229,3 @@ def main():
         
 if __name__ == "__main__":
     main()
-        
-        
