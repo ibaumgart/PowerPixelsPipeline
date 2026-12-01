@@ -132,6 +132,7 @@ def run(config_path, data_path):
 def main(config_path, data_path):
     # Search for process_me.flag
     for root, directory, files in os.walk(data_path):
+        print(root)
         if 'process_me.flag' in files:
             # run(config_path, root)
             try:
@@ -145,9 +146,9 @@ def main(config_path, data_path):
 
 if __name__ == "__main__":
     data_prefix = Path.home() / "Box/Neuropixels_Sharing/CATGT/"
-    data_path = data_prefix / "20260916_LCP09" / "LC_g0_t0"
+    data_path = data_prefix / "20260311_LCP04"
     if len(sys.argv) < 2:
-        config_path = Path(__file__).parent.parent / 'config' / 'force_qc_settings.json'
+        config_path = Path(__file__).parent.parent / 'config' / 'force_settings.json'
     else:
         config_path = Path(sys.argv[1])
         if len(sys.argv) > 2:

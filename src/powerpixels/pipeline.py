@@ -35,6 +35,10 @@ class Pipeline:
 
     def __init__(self, settings_file, data_path=None):
 
+        settings_file = Path(settings_file)
+        if data_path:
+            data_path = Path(data_path)
+
         project_root = Path(__file__).parent.parent.parent
         config_dir = project_root / 'config'
         bombcell_file = config_dir / 'bombcell_params.json'
@@ -77,8 +81,9 @@ class Pipeline:
         if self.settings['SPIKE_SORTER'][:8] != 'kilosort':
             print('\n --- WARNING: use Kilosort (any version) for full functionality of the pipeline --- \n')
 
-        # Initialize spikeinterface parallel processing
-        si.set_global_job_kwargs(n_jobs=self.settings['N_CORES'], progress_bar=True)
+        # Set si job kwargs
+        job_kwargs = si.get_best_job_kwargs()
+        si.set_global_job_kwargs(**job_kwargs)
 
         # Load in spike sorting parameters
         if (config_dir / 'sorter_params' / f'{self.settings["SPIKE_SORTER"]}_params.json').is_file():
@@ -601,7 +606,7 @@ class Pipeline:
                 rec_split = rec_interpolated.split_by(property='group')
                 rec_processed_split = si.highpass_spatial_filter(rec_split)
                 rec_processed = si.aggregate_channels(rec_processed_split)
-                
+        
         # Calculate power spectral density
         data_chunk = si.get_random_data_chunks(rec_processed, num_chunks_per_segment=1,
                                                chunk_size=30000, seed=42)
@@ -735,6 +740,7 @@ class Pipeline:
             'waveforms',
             'templates',
             'template_similarity',
+            'principal_components',
             'unit_locations',
             'spike_amplitudes',
             'spike_locations'
