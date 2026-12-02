@@ -76,10 +76,10 @@ def main():
             "COMPRESSION": "zarr",                  # compression options: zarr or mtscomp
             "NWB_EXPORT": False,                    # whether to export the spike sorted data as NWB
             "N_CORES": -1,                          # how many CPU's to use (-1 is all)
-            "FORCE_NIDAQ": false,
-            "FORCE_SORT": false,
-            "FORCE_QC": false,
-            "FORCE_CURATION": false,
+            "FORCE_NIDAQ": False,
+            "FORCE_SORT": False,
+            "FORCE_QC": False,
+            "FORCE_CURATION": False,
             "VNS_BLANK": [
                 -1.0,
                 2.0
@@ -118,7 +118,6 @@ def main():
             "maxPercSpikesMissing": 20,
             "maxRPVviolations": 0.1,
             "minNumSpikes": 300,
-            "maxPercSpikesMissing": 20,
             "minPresenceRatio": 0.7,
             "maxDrift": 100,
             "minAmplitude": 20,
