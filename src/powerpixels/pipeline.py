@@ -254,7 +254,6 @@ class Pipeline:
                                     device_collection='raw_ephys_data')
                 task.run(overwrite=self.settings['FORCE_NIDAQ'])
 
-                
 
             # Decompress nidq cbin again
             ch_path = list((self.session_path / 'raw_ephys_data').glob('*ch'))[0]

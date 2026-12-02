@@ -16,7 +16,7 @@ else: # assume cluster
     CATGT_OUT_PATH = r"/scratch/juno/ixb240017/CATGT/"
 
 
-def catgt_gate(session_path, run_gate, out_path):
+def catgt_gate(session_path, run_gate, out_root):
     print(run_gate)
 
     (run_name, gate_num) = run_gate.split('_g')
@@ -25,8 +25,8 @@ def catgt_gate(session_path, run_gate, out_path):
         print("Probe survey, skipping")
         return
 
-    out_root = Path(out_path) / session_path.name / run_gate
-    out_path = out_root / 'raw_ephys_data'
+    out_sess = Path(out_root) / session_path.name / run_gate
+    out_path = out_sess / 'raw_ephys_data'
     out_path.mkdir(exist_ok=True, parents=True)
 
     nidqfiles = [
@@ -45,9 +45,9 @@ def catgt_gate(session_path, run_gate, out_path):
         return
     
     for rawpath in ['raw_behavior_data', 'raw_video_data']:
-        (out_root / rawpath).mkdir(exist_ok=True, parents=True)
+        (out_sess / rawpath).mkdir(exist_ok=True, parents=True)
 
-    with open(out_root / 'process_me.flag', 'w') as _:
+    with open(out_sess / 'process_me.flag', 'w') as _:
         pass
 
     if sys.platform.startswith('win'):
@@ -127,6 +127,7 @@ def iter_raw_root():
 
 
 if __name__ == '__main__':
+    out_root = r"F:\CATGT"
     if len(sys.argv) > 1:
         catgt_session(sys.argv[1])
     else:
