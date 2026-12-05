@@ -42,8 +42,8 @@ class Pipeline:
 
         project_root = Path(__file__).parent.parent.parent
         config_dir = project_root / 'config'
-        bombcell_file = config_dir / 'bombcell_params.json'
-        lc_bombcell_file = config_dir / 'bombcell_params_lc.json'
+        bombcell_file = config_dir / 'si_bombcell_params.json'
+        lc_bombcell_file = config_dir / 'si_bombcell_params_lc.json'
         ibl_qc_file = config_dir / 'ibl_qc_params.json'
         unitrefine_file = config_dir / 'unitrefine_params.json'
         self.settings = DEFAULT_SETTINGS
@@ -255,15 +255,6 @@ class Pipeline:
                 task.run(overwrite=self.settings['FORCE_NIDAQ'])
 
 
-            # Decompress nidq cbin again
-            ch_path = list((self.session_path / 'raw_ephys_data').glob('*ch'))[0]
-            r = mtscomp.Reader(chunk_duration=1.)
-            r.open(self.nidq_file.with_suffix('.cbin'), ch_path)
-            r.tofile(self.nidq_file.with_suffix('.bin'))
-            r.close()
-            os.remove(self.nidq_file.with_suffix('.cbin'))
-            self.nidq_file = self.nidq_file.with_suffix('.bin')
-
             # Extract analog sync data
             for ii, ch_name in enumerate(self.nidq_sync['SYNC_WIRING_ANALOG'].keys()):
                 nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
@@ -450,6 +441,7 @@ class Pipeline:
         uncompressed raw data as input
 
         """
+        raise NotImplementedError("No decompression allowed")
 
         # If data is not compressed stop this process
         if (self.ap_file.suffix == '.bin') or (self.ap_file.suffix == '.dat'):
@@ -874,6 +866,14 @@ class Pipeline:
         
         # Load in sorting output
         sorting_analyzer = si.load_sorting_analyzer(self.results_path / 'sorting')
+
+        # if not (self.sorter_path / 'spikes.amps.npy').exists() or self.settings['FORCE_QC']:
+        #     print("Converting Phy to ALF")
+        #     m = self.phy_model_from_ks_path()
+        #     _ = EphysAlfCreator(m).convert(
+        #         out_path=self.sorter_path,
+        #         force=self.settings['FORCE_QC'],
+        #     )
         
         # Load in raw LFP
         rec_resampled = si.resample(rec, resample_rate=2500)
@@ -961,6 +961,8 @@ class Pipeline:
             kilosort_version = 2
         else:
             kilosort_version = int(self.settings['SPIKE_SORTER'][-1])
+        
+        """
         param = bc.get_default_parameters(self.sorter_path / 'raw_sorting' / 'sorter_output', 
                                           raw_file=self.ap_file,
                                           meta_file=self.meta_file,
@@ -993,12 +995,23 @@ class Pipeline:
         except Exception as e:
             unit_type_string = []
             print('LC Bombcell failed\n'+e)
+        """
         
         # Run UnitRefine
         print('\nRunning UnitRefine model..', end=' ')
        
         # Load in recording
         sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
+
+        bombcell_labels = sc.bombcell_label_units(sorting_analyzer, thresholds=self.bombcell_params, split_non_somatic=True)
+        unit_type_string = bombcell_labels['bombcell_labels'].tolist()
+        md = {'noise':0, 'good':1, 'mua':2, 'non_soma_good':3, 'non_soma_mua':4}
+        unit_type = map(lambda k: md[k], unit_type_string)
+
+        bombcell_labels_lc = sc.bombcell_label_units(sorting_analyzer, thresholds=self.bombcell_params_lc, split_non_somatic=True)
+        bombcell_labels_lc.rename({'bombcell_labels': 'bombcell_labels_lc'}, axis=1, inplace=True)
+        lc_unit_type_string = bombcell_labels['bombcell_labels'].tolist()
+        lc_unit_type = map(lambda k: md[k], lc_unit_type_string)
         
         try:
             # Run UnitRefine
@@ -1050,8 +1063,8 @@ class Pipeline:
         # Print results
         n_units = len(df_units)
         if len(unit_type_string):
-            bc_perc = np.round((np.sum(unit_type_string == "GOOD") / n_units) * 100, 1)
-            lc_bc_perc = np.round((np.sum(lc_unit_type_string == "GOOD") / n_units) * 100, 1)
+            bc_perc = np.round((np.sum(unit_type_string == "good") / n_units) * 100, 1)
+            lc_bc_perc = np.round((np.sum(lc_unit_type_string == "good") / n_units) * 100, 1)
         else:
             unit_type_string = np.full((n_units,), dtype=str, fill_value="FAILED")
             unit_type = np.full((n_units,), dtype=int, fill_value=-1)
