@@ -9,7 +9,7 @@ requires-python = ">=3.10"
 dependencies = [
      "spikeinterface[full,widgets]==0.104.8",
      "docker",
-     "ibllib==3.4.3",
+     "ibllib",
      "ipympl",
      "jupyter",
      "spikeinterface-gui",

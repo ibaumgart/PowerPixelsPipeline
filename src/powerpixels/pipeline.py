@@ -222,6 +222,12 @@ class Pipeline:
                 # self.nidq_sync = load_json(self.nidq_file.with_suffix('.wiring.json')) # TODO: make this the file name
             if (self.session_path / 'raw_ephys_data' / '_spikeglx_sync.pinout.json').exists():
                 self.sync_map = load_json(self.session_path / 'raw_ephys_data' / '_spikeglx_sync.pinout.json')
+        
+        #HACK for some reason AI2 reads as #XA1 in read_spi
+        if 'SYNC_WIRING_ANALOG' in self.nidq_sync:
+            self.nidq_sync['SYNC_WIRING_ANALOG']['AI1'] = "vns_voltage"
+            del self.nidq_sync['SYNC_WIRING_ANALOG']['AI2']
+
 
 
     def extract_sync_pulses(self):
@@ -254,10 +260,19 @@ class Pipeline:
                                     device_collection='raw_ephys_data')
                 task.run(overwrite=self.settings['FORCE_NIDAQ'])
 
+            # Decompress nidq cbin again
+            if self.nidq_file.suffix == '.cbin':
+                ch_path = list((self.session_path / 'raw_ephys_data').glob('*ch'))[0]
+                r = mtscomp.Reader(chunk_duration=1.)
+                r.open(self.nidq_file.with_suffix('.cbin'), ch_path)
+                r.tofile(self.nidq_file.with_suffix('.bin'))
+                r.close()
+                os.remove(self.nidq_file.with_suffix('.cbin'))
+                self.nidq_file = self.nidq_file.with_suffix('.bin')
 
             # Extract analog sync data
+            nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
             for ii, ch_name in enumerate(self.nidq_sync['SYNC_WIRING_ANALOG'].keys()):
-                nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
                 analog_trace = np.squeeze(nidq_data.get_traces(channel_ids=[f'nidq#XA{ch_name[-1]}']))
                 timestamps = nidq_data.get_times()
                 np.save(self.session_path / ('analog.' + self.nidq_sync['SYNC_WIRING_ANALOG'][ch_name] + '.npy'),
@@ -797,7 +812,7 @@ class Pipeline:
 
         """
         
-        if os.path.exists(join(self.sorter_path, 'sorting')) and not self.settings['FORCE_SORT']:
+        if os.path.exists(join(self.sorter_path, 'sorting')) and not self.settings['FORCE_QC']:
             return si.load_sorting_analyzer(join(self.sorter_path, 'sorting'))
 
         # Create a sorting analyzer and save to disk as folder
@@ -823,13 +838,13 @@ class Pipeline:
             'spike_locations',
             'spike_amplitudes',
             'spike_locations'
-            ]) # amplitude_scalings, template_metrics
-                
-        # Compute quality metrics
-        _ = sorting_analyzer.compute('quality_metrics', metric_names=si.get_quality_metric_list())    
+            ]) # amplitude_scalings, template_metrics   
                 
         # Compute template metrics
         _ = si.compute_template_metrics(sorting_analyzer, include_multi_channel_metrics=True)
+                
+        # Compute quality metrics
+        _ = sorting_analyzer.compute('quality_metrics', metric_names=si.get_quality_metric_list()) 
 
         # _ = si.export_report(sorting_analyzer, join(self.sorter_path, 'sorting_report'), remove_if_exists=True, format='pdf')
                                 

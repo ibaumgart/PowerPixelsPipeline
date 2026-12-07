@@ -15,7 +15,7 @@ from pathlib import Path
 import spikeglx
 import spikeinterface.full as si
 
-from SGLXMetaToCoords import MetaToCoords
+from PowerPixelsPipeline.scripts.SGLXMetaToCoords import MetaToCoords
 
 
 def run(config_path, data_path):
@@ -51,11 +51,13 @@ def run(config_path, data_path):
         # Set probe paths
         pp.set_probe_paths(this_probe)
 
+        """ # Remove decompression
         # Decompress raw data if necessary
         print(f'\nDecompressing {this_probe}')
         ok = pp.decompress()
         if ok:
             log_f.write(f"\t\tDecompressed\n")
+        """
 
         print(f'\nConverting {this_probe} metadata to kilosort format')
         meta_path_dicts = spikeglx.glob_ephys_files(pp.session_path / 'raw_ephys_data', ext='meta')
