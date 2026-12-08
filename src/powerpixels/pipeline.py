@@ -836,8 +836,7 @@ class Pipeline:
             'principal_components',
             'unit_locations',
             'spike_locations',
-            'spike_amplitudes',
-            'spike_locations'
+            'spike_amplitudes'
             ]) # amplitude_scalings, template_metrics   
                 
         # Compute template metrics
