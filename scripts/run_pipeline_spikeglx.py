@@ -122,6 +122,10 @@ def run(config_path, data_path):
         with open(pp.alf_path / 'powerpixels_settings.json', 'w') as f:
             json.dump(pp.settings_dict(), f, indent=1)
         
+        # Clean up
+        del rec
+        pp.clean_up()
+        
         log_f.close()
 
         print(f'Done! At {datetime.now().strftime("%H:%M")}')
