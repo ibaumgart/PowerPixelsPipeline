@@ -18,6 +18,7 @@ from glob import glob
 import json
 from scipy.signal import welch, find_peaks, sosfiltfilt, butter
 import spikeinterface.full as si
+import spikeinterface.curation as sc
 from spikeinterface.core.template_tools import get_template_extremum_channel
 import mtscomp
 from brainbox.metrics.single_units import spike_sorting_metrics
@@ -833,7 +834,7 @@ class Pipeline:
             'waveforms',
             'templates',
             'template_similarity',
-            'principal_components',
+            'principal_components', # HACK slow step
             'unit_locations',
             'spike_locations',
             'spike_amplitudes'
@@ -879,9 +880,9 @@ class Pipeline:
         """
         
         # Load in sorting output
-        sorting_analyzer = si.load_sorting_analyzer(self.results_path / 'sorting')
+        sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
 
-        # if not (self.sorter_path / 'spikes.amps.npy').exists() or self.settings['FORCE_QC']:
+        if not (self.sorter_path / 'exported_data').exists() or self.settings['FORCE_QC']:
         #     print("Converting Phy to ALF")
         #     m = self.phy_model_from_ks_path()
         #     _ = EphysAlfCreator(m).convert(
@@ -889,27 +890,28 @@ class Pipeline:
         #         force=self.settings['FORCE_QC'],
         #     )
         
-        # Load in raw LFP
-        rec_resampled = si.resample(rec, resample_rate=2500)
-        rec_lfp = si.bandpass_filter(rec_resampled, freq_min=1, freq_max=300,
-                                     ignore_low_freq_error=True)
-        
-        # Export data to temporary folder
-        si.export_to_ibl_gui(
-            sorting_analyzer=sorting_analyzer,
-            output_folder=self.results_path / 'exported_data',
-            lfp_recording=rec_lfp
-        )
+            # Load in raw LFP
+            rec_resampled = si.resample(rec, resample_rate=2500)
+            rec_lfp = si.bandpass_filter(rec_resampled, freq_min=1, freq_max=300,
+                                        ignore_low_freq_error=True)
+            
+            # Export data to temporary folder
+            si.export_to_ibl_gui(
+                sorting_analyzer=sorting_analyzer,
+                output_folder=self.sorter_path / 'exported_data',
+                lfp_recording=rec_lfp,
+                remove_if_exists=True
+            )
 
-        # Calculate and save spike samples
-        spike_times = np.load(self.results_path / 'exported_data' / 'spikes.times.npy')
-        spike_samples = np.round(spike_times * rec.get_sampling_frequency()).astype(np.uint64)
-        np.save(self.results_path / 'exported_data' / 'spikes.samples.npy', spike_samples)
-        
-        # Copy the extracted data to the parent folder
-        for file_path in (self.results_path / 'exported_data').iterdir():
-            shutil.move(file_path, self.results_path)
-        (self.results_path / 'exported_data').rmdir()
+            # Calculate and save spike samples
+            spike_times = np.load(self.sorter_path / 'exported_data' / 'spikes.times.npy')
+            spike_samples = np.round(spike_times * rec.get_sampling_frequency()).astype(np.uint64)
+            np.save(self.sorter_path / 'exported_data' / 'spikes.samples.npy', spike_samples)
+            
+            # Copy the extracted data to the parent folder
+            # for file_path in (self.sorter_path / 'exported_data').iterdir():
+            #     shutil.move(file_path, self.results_path)
+            # (self.sorter_path / 'exported_data').rmdir()
         
         # Export to NWB
         if self.settings['NWB_EXPORT']:
@@ -1010,22 +1012,35 @@ class Pipeline:
             unit_type_string = []
             print('LC Bombcell failed\n'+e)
         """
-        
-        # Run UnitRefine
-        print('\nRunning UnitRefine model..', end=' ')
        
         # Load in recording
         sorting_analyzer = si.load_sorting_analyzer(self.sorter_path / 'sorting')
 
-        bombcell_labels = sc.bombcell_label_units(sorting_analyzer, thresholds=self.bombcell_params, split_non_somatic=True)
-        unit_type_string = bombcell_labels['bombcell_labels'].tolist()
+        bombcell_labels = sc.bombcell_label_units(
+            sorting_analyzer,
+            thresholds=self.bombcell_params,
+            label_non_somatic=True,
+            split_non_somatic_good_mua=True
+            # split_non_somatic=True # 0.106.0
+        )
+        unit_type_string = bombcell_labels['bombcell_label'].to_numpy()
         md = {'noise':0, 'good':1, 'mua':2, 'non_soma_good':3, 'non_soma_mua':4}
-        unit_type = map(lambda k: md[k], unit_type_string)
+        unit_type = np.vectorize(md.get)(unit_type_string)
 
-        bombcell_labels_lc = sc.bombcell_label_units(sorting_analyzer, thresholds=self.bombcell_params_lc, split_non_somatic=True)
+
+        bombcell_labels_lc = sc.bombcell_label_units(
+            sorting_analyzer,
+            thresholds=self.bombcell_params_lc,
+            label_non_somatic=True,
+            split_non_somatic_good_mua=True
+            # split_non_somatic=True # 0.106.0
+        )
         bombcell_labels_lc.rename({'bombcell_labels': 'bombcell_labels_lc'}, axis=1, inplace=True)
-        lc_unit_type_string = bombcell_labels['bombcell_labels'].tolist()
-        lc_unit_type = map(lambda k: md[k], lc_unit_type_string)
+        lc_unit_type_string = bombcell_labels['bombcell_label'].to_numpy()
+        lc_unit_type = np.vectorize(md.get)(lc_unit_type_string)
+        
+        # Run UnitRefine
+        print('\nRunning UnitRefine model..', end=' ')
         
         try:
             # Run UnitRefine
@@ -1067,7 +1082,7 @@ class Pipeline:
                 
         # Calculate IBL neuron level QC
         print('\nCalculating IBL neuron-level quality metrics..', end=' ')
-        spikes, clusters, channels = load_neural_data(self.sorter_path)
+        spikes, clusters, channels = load_neural_data(self.sorter_path / 'exported_data')
         ibl_qc_default_params.update(self.ibl_qc_params)
         df_units, rec_qc = spike_sorting_metrics(spikes['times'], spikes['clusters'],
                                                  spikes['amps'], spikes['depths'],
@@ -1116,13 +1131,11 @@ class Pipeline:
         # Save to disk
         qc_metrics.to_csv(join(
             self.sorter_path, 'sorting', 'extensions', 'quality_metrics', 'metrics.csv'))
-        np.save(join(self.sorter_path, 'clusters.iblLabels.npy'), qc_metrics['IBL'])
-        np.save(join(self.sorter_path, 'clusters.kilosortLabels.npy'), qc_metrics['Kilosort'])
-        np.save(join(self.sorter_path, 'clusters.unitrefineLabels.npy'), qc_metrics['UnitRefine'])
-        np.save(join(self.sorter_path, 'clusters.bombcellLabels.npy'), qc_metrics['Bombcell'])
-        np.save(join(self.sorter_path, 'clusters.LCbombcellLabels.npy'), qc_metrics['LC_Bombcell'])
-        if isfile(join(self.sorter_path, 'cluster_KSLabel.tsv')):
-            os.remove(join(self.sorter_path, 'cluster_KSLabel.tsv'))
+        np.save(join(self.sorter_path / 'exported_data', 'clusters.iblLabels.npy'), qc_metrics['IBL'])
+        np.save(join(self.sorter_path / 'exported_data', 'clusters.kilosortLabels.npy'), qc_metrics['Kilosort'])
+        np.save(join(self.sorter_path / 'exported_data', 'clusters.unitrefineLabels.npy'), qc_metrics['UnitRefine'])
+        np.save(join(self.sorter_path / 'exported_data', 'clusters.bombcellLabels.npy'), qc_metrics['Bombcell'])
+        np.save(join(self.sorter_path / 'exported_data', 'clusters.LCbombcellLabels.npy'), qc_metrics['LC_Bombcell'])
         
         # Copy quality metrics to output folder
         shutil.copy(join(self.sorter_path, 'sorting', 'extensions', 'quality_metrics', 'metrics.csv'),
@@ -1155,7 +1168,7 @@ class Pipeline:
         Synchronize spikes of this probe to the NIDAQ base station clock
 
         """
-        sync_spike_sorting(self.ap_file, self.sorter_path)
+        sync_spike_sorting(self.ap_file, self.sorter_path / 'exported_data')
         return True
         
     

@@ -145,8 +145,8 @@ def load_neural_data(sorter_path, histology_path=None, keep_units='all', waves=F
     # Load in cluster data
     clusters = dict()
     clusters['channels'] = np.load(sorter_path / 'clusters.channels.npy')
-    clusters['depths'] = np.load(sorter_path / 'clusters.depths.npy')
-    clusters['amps'] = np.load(sorter_path / 'clusters.amps.npy')
+    # clusters['depths'] = np.load(sorter_path / 'clusters.depths.npy') #TODO why did I add this?
+    # clusters['amps'] = np.load(sorter_path / 'clusters.amps.npy') #TODO why did I add this?
     clusters['cluster_id'] = np.arange(clusters['channels'].shape[0])
     
     if waves:

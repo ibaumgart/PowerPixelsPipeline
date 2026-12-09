@@ -136,14 +136,14 @@ def main(config_path, data_path):
     for root, directory, files in os.walk(data_path):
         print(root)
         if 'process_me.flag' in files:
-            # run(config_path, root)
-            try:
-                run(config_path, root)
-            except Exception as e:
-                warning = RuntimeWarning(*e.args)
-                warning.with_traceback(e.__traceback__)
-                print(warning)
-                pass
+            run(config_path, root)
+            # try:
+            #     run(config_path, root)
+            # except Exception as e:
+            #     warning = RuntimeWarning(*e.args)
+            #     warning.with_traceback(e.__traceback__)
+            #     print(warning)
+            #     pass
 
 
 if __name__ == "__main__":
