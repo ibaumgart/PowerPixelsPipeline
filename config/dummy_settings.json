@@ -1,5 +1,6 @@
 {
     "SINGLE_SHANK": "car_global",
     "MULTI_SHANK": "car_global",
-    "SPIKE_SORTER": "kilosort4"
+    "SPIKE_SORTER": "kilosort4",
+    "USE_NIDAQ": true
 }

@@ -271,32 +271,34 @@ class Pipeline:
                 os.remove(self.nidq_file.with_suffix('.cbin'))
                 self.nidq_file = self.nidq_file.with_suffix('.bin')
 
-            # Extract analog sync data
-            nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
-            for ii, ch_name in enumerate(self.nidq_sync['SYNC_WIRING_ANALOG'].keys()):
-                analog_trace = np.squeeze(nidq_data.get_traces(channel_ids=[f'nidq#XA{ch_name[-1]}']))
-                timestamps = nidq_data.get_times()
-                np.save(self.session_path / ('analog.' + self.nidq_sync['SYNC_WIRING_ANALOG'][ch_name] + '.npy'),
-                        analog_trace)
-                if ii == 0:
-                    np.save(self.session_path / 'analog.timestamps.npy', timestamps)
+            if not (self.session_path / 'analog.timestamps.npy').exists() or self.settings['FORCE_NIDAQ']:
+                # Extract analog sync data
+                nidq_data = si.read_spikeglx(self.session_path, stream_id='nidq')
+                for ii, ch_name in enumerate(self.nidq_sync['SYNC_WIRING_ANALOG'].keys()):
+                    analog_trace = np.squeeze(nidq_data.get_traces(channel_ids=[f'nidq#XA{ch_name[-1]}']))
+                    timestamps = nidq_data.get_times()
+                    np.save(self.session_path / ('raw_ephys_data/analog.' + self.nidq_sync['SYNC_WIRING_ANALOG'][ch_name] + '.npy'),
+                            analog_trace)
+                    if ii == 0:
+                        np.save(self.session_path / 'raw_ephys_data/analog.timestamps.npy', timestamps)
 
-            # Extract digital sync timestamps
-            self.sync_map = spikeglx.get_sync_map(self.nidq_file.with_suffix('.wiring.json'))
-            dump_json(self.sync_map, join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.pinout.json'))
+            if not (self.session_path / 'raw_ephys_data/_spikeglx_sync.times.npy').exists() or self.settings['FORCE_NIDAQ']:
+                # Extract digital sync timestamps
+                self.sync_map = spikeglx.get_sync_map(self.nidq_file.with_suffix('.wiring.json'))
+                dump_json(self.sync_map, join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.pinout.json'))
 
-            sync_times = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.times.npy'))
-            sync_polarities = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.polarities.npy'))
-            sync_channels = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.channels.npy'))
-            for ch_name, pin in self.sync_map.items():
-                if ch_name == 'imec_sync':
-                    continue
-                nidq_pulses = sync_times[(sync_channels == pin) & (sync_polarities == 1)]
-                np.save(join(self.alf_path, ch_name + '_onset.times.npy'),
-                        nidq_pulses)
-                nidq_pulses = sync_times[(sync_channels == pin) & (sync_polarities == -1)]
-                np.save(join(self.alf_path, ch_name + '_offset.times.npy'),
-                        nidq_pulses)
+                sync_times = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.times.npy'))
+                sync_polarities = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.polarities.npy'))
+                sync_channels = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.channels.npy'))
+                for ch_name, pin in self.sync_map.items():
+                    if ch_name == 'imec_sync':
+                        continue
+                    nidq_pulses = sync_times[(sync_channels == pin) & (sync_polarities == 1)]
+                    np.save(join(self.alf_path, ch_name + '_onset.times.npy'),
+                            nidq_pulses)
+                    nidq_pulses = sync_times[(sync_channels == pin) & (sync_polarities == -1)]
+                    np.save(join(self.alf_path, ch_name + '_offset.times.npy'),
+                            nidq_pulses)
 
         else:
             # elif self.data_format == 'openephys':
@@ -310,6 +312,9 @@ class Pipeline:
         if 'vns_current' not in self.sync_map:
             print("No VNS current AI channel specified in " + str(self.nidq_file))
             print(self.sync_map)
+            return True
+        
+        if (self.alf_path / 'vns_train_onset.times.npy').exists() and (not self.settings['FORCE_NIDAQ']):
             return True
 
         sync_times = np.load(join(self.session_path, 'raw_ephys_data', '_spikeglx_sync.times.npy'))

@@ -15,7 +15,7 @@ from pathlib import Path
 import spikeglx
 import spikeinterface.full as si
 
-from PowerPixelsPipeline.scripts.SGLXMetaToCoords import MetaToCoords
+from SGLXMetaToCoords import MetaToCoords
 
 
 def run(config_path, data_path):
@@ -113,6 +113,10 @@ def run(config_path, data_path):
             ok = pp.spike_synchronization()
             if ok:
                 log_f.write("\t\tSpikes synchronized\n")
+        
+        # Clean up
+        del rec
+        pp.clean_up()
 
         # Compress raw data
         ok = pp.compress_raw_data()
@@ -121,10 +125,6 @@ def run(config_path, data_path):
         
         with open(pp.alf_path / 'powerpixels_settings.json', 'w') as f:
             json.dump(pp.settings_dict(), f, indent=1)
-        
-        # Clean up
-        del rec
-        pp.clean_up()
         
         log_f.close()
 
@@ -151,8 +151,8 @@ def main(config_path, data_path):
 
 
 if __name__ == "__main__":
-    data_prefix = Path.home() / "Box/Neuropixels_Sharing/CATGT/"
-    data_path = data_prefix / "20260311_LCP04"
+    data_prefix = Path("F:/TMP/CATGT/")
+    data_path = data_prefix / "20261027_LCP28/LC_g2"
     if len(sys.argv) < 2:
         config_path = Path(__file__).parent.parent / 'config' / 'force_settings.json'
     else:
